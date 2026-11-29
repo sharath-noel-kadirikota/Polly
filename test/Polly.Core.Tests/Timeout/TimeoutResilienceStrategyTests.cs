@@ -226,6 +226,26 @@ public class TimeoutResilienceStrategyTests : IDisposable
     }
 
     [Fact]
+    public async Task Execute_CallerCancelled_EnsureCallerTokenOnException()
+    {
+        using var cts = new CancellationTokenSource();
+        SetTimeout(TimeSpan.FromSeconds(10));
+
+        var sut = CreateSut();
+
+        var exception = await Should.ThrowAsync<OperationCanceledException>(
+            () => sut.ExecuteAsync(async token =>
+            {
+                var task = _timeProvider.Delay(TimeSpan.FromSeconds(10), token);
+                cts.Cancel();
+                await task;
+            },
+            cts.Token).AsTask());
+
+        exception.CancellationToken.ShouldBe(cts.Token);
+    }
+
+    [Fact]
     public async Task Execute_NoTimeoutOrCancellation_EnsureCancellationTokenRestored()
     {
         var delay = TimeSpan.FromSeconds(10);

@@ -43,6 +43,7 @@ internal sealed class TimeoutResilienceStrategy : ResilienceStrategy
         var cancellationSource = _cancellationTokenSourcePool.Get(timeout);
         context.CancellationToken = cancellationSource.Token;
 
+        var internalToken = cancellationSource.Token;
         var registration = CreateRegistration(cancellationSource, previousToken);
 
         Outcome<TResult> outcome;
@@ -87,6 +88,15 @@ internal sealed class TimeoutResilienceStrategy : ResilienceStrategy
 
             _telemetry.SetTelemetrySource(timeoutException);
             return Outcome.FromException<TResult>(timeoutException.TrySetStackTrace());
+        }
+
+        // the caller cancelled: surface the caller's token rather than the internal timeout token
+        if (previousToken.IsCancellationRequested &&
+            outcome.Exception is OperationCanceledException canceled &&
+            canceled.CancellationToken == internalToken)
+        {
+            var callerCanceled = new OperationCanceledException(canceled.Message, canceled, previousToken);
+            return Outcome.FromException<TResult>(callerCanceled.TrySetStackTrace());
         }
 
         return outcome;
